@@ -1,7 +1,6 @@
 """Tudo o que o app pede para o Gemini: transcrever um vídeo e resumir um texto."""
 import os
 
-import httpx
 from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
@@ -50,8 +49,6 @@ def _generate(client, contents, config=None):
     """Chama o Gemini e troca os erros da API por mensagens que dizem o que fazer."""
     try:
         response = client.models.generate_content(model=MODEL, contents=contents, config=config)
-    except httpx.HTTPError:
-        raise ValueError("A conexão com o Gemini caiu ou demorou demais. Confira a internet e tente de novo.")
     except errors.APIError as error:
         print(f"Erro {error.code} do Gemini: {error.message}")
         messages = {
@@ -62,6 +59,9 @@ def _generate(client, contents, config=None):
             503: "O Gemini está sobrecarregado. Tente de novo em alguns segundos.",
         }
         raise ValueError(messages.get(error.code, f"O Gemini devolveu o erro {error.code}. Tente de novo."))
+    except Exception as error:
+        print(f"Sem resposta do Gemini: {type(error).__name__}")
+        raise ValueError("A conexão com o Gemini caiu ou demorou demais. Confira a internet e tente de novo.")
 
     if not response.text:
         raise ValueError("O Gemini não devolveu nenhum texto para este vídeo.")

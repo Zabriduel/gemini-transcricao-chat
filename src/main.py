@@ -1,4 +1,5 @@
 """Hashira da Transcrição: transcreve e resume vídeos do YouTube com o Gemini."""
+import re
 from pathlib import Path
 
 import streamlit as st
@@ -9,6 +10,15 @@ import youtube_utils
 
 SRC = Path(__file__).parent
 EXAMPLE_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw"  # o primeiro vídeo do YouTube, com 19 segundos
+
+
+def split_paragraphs(text, size=4):
+    """Texto longo às vezes volta em um bloco só: junta as frases de 4 em 4, para dar para ler."""
+    if "\n\n" in text:
+        return text
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    groups = [sentences[i:i + size] for i in range(0, len(sentences), size)]
+    return "\n\n".join(" ".join(group) for group in groups)
 
 
 def process_video(video_id, language):
@@ -27,7 +37,7 @@ def process_video(video_id, language):
             if not text:
                 status.update(label="Sem legenda disponível: o Gemini está ouvindo o vídeo")
                 text, source = gemini_utils.transcribe_video(client, url), "Transcrição feita pelo Gemini"
-            transcripts[video_id] = {"text": text, "source": source}
+            transcripts[video_id] = {"text": split_paragraphs(text), "source": source}
 
         status.update(label=f"Resumindo em {language.lower()}")
         summary = gemini_utils.summarize(client, transcripts[video_id]["text"], language.lower())
