@@ -1,6 +1,6 @@
 import re
 from pytube import YouTube
-from youtube_transcript_api import YouTubeTranscriptApi, TranscriptsDisabled, NoTranscriptFound
+from youtube_transcript_api import YouTubeTranscriptApi, TranscriptsDisabled, NoTranscriptFound, RequestBlocked
 from yt_dlp import YoutubeDL
 
 def get_video_title_fallback(video_url):
@@ -41,7 +41,7 @@ def get_video_title(video_url):
 
 def get_transcript(video_id):
     try:
-        transcript_list = YouTubeTranscriptApi.list_transcripts(video_id)
+        transcript_list = YouTubeTranscriptApi().list(video_id)
 
         english_text = None
         portuguese_text = None
@@ -68,6 +68,8 @@ def get_transcript(video_id):
             'portuguese': portuguese_text
         }
 
+    except RequestBlocked:
+        raise Exception("⏳ O YouTube bloqueou a busca de legendas nesta rede. Tente mais tarde ou em outra conexão.")
     except TranscriptsDisabled:
         raise Exception("⚠️ As transcrições estão desativadas para este vídeo.")
     except NoTranscriptFound:
