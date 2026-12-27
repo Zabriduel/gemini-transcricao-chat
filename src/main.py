@@ -1,5 +1,6 @@
 """Hashira da Transcrição: transcreve e resume vídeos do YouTube com o Gemini."""
 import re
+import time
 from pathlib import Path
 
 import streamlit as st
@@ -21,6 +22,17 @@ def split_paragraphs(text, size=4):
     return "\n\n".join(" ".join(group) for group in groups)
 
 
+def wait_for_quota(status, call, *args):
+    """Um vídeo de 45 minutos ou mais gasta sozinho a cota gratuita de 1 minuto: espera ela voltar e tenta de novo."""
+    for _ in range(6):
+        try:
+            return call(*args)
+        except gemini_utils.QuotaError:
+            status.update(label="Esperando a cota gratuita do Gemini voltar (até 2 minutos)")
+            time.sleep(20)
+    return call(*args)
+
+
 def process_video(video_id, language):
     """Faz o trabalho em etapas e devolve tudo o que a tela vai mostrar."""
     url = f"https://www.youtube.com/watch?v={video_id}"
@@ -35,12 +47,14 @@ def process_video(video_id, language):
             status.update(label="Procurando a legenda no YouTube")
             text, source = youtube_utils.get_transcript(video_id), "Legenda do YouTube"
             if not text:
-                status.update(label="Sem legenda disponível: o Gemini está ouvindo o vídeo")
-                text, source = gemini_utils.transcribe_video(client, url), "Transcrição feita pelo Gemini"
+                status.update(label="Sem legenda: o Gemini está ouvindo o vídeo. Se for longo, leva uns minutos")
+                text = wait_for_quota(status, gemini_utils.transcribe_video, client, url)
+                source = "Transcrição feita pelo Gemini"
             transcripts[video_id] = {"text": split_paragraphs(text), "source": source}
 
         status.update(label=f"Resumindo em {language.lower()}")
-        summary = gemini_utils.summarize(client, transcripts[video_id]["text"], language.lower())
+        text = transcripts[video_id]["text"]
+        summary = wait_for_quota(status, gemini_utils.summarize, client, text, language.lower())
         status.update(label="Pronto")
 
     return {"id": video_id, "url": url, "summary": summary, **info, **transcripts[video_id]}

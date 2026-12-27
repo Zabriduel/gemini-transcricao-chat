@@ -24,12 +24,18 @@ SUMMARY_PROMPT = (
 )
 
 
+class QuotaError(ValueError):
+    """A cota gratuita acabou. Fica separado dos outros erros porque vale a pena esperar e tentar de novo."""
+
+
 def configure_gemini():
     """Cria o cliente da API Gemini com a chave do .env."""
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise ValueError("Falta a chave do Gemini. Coloque a sua em GEMINI_API_KEY, no arquivo .env.")
-    return genai.Client(api_key=api_key)
+    # Sem um limite de tempo, o app ficaria esperando para sempre se o Gemini não respondesse
+    ten_minutes = types.HttpOptions(timeout=10 * 60 * 1000)  # em milissegundos
+    return genai.Client(api_key=api_key, http_options=ten_minutes)
 
 
 def transcribe_video(client, video_url):
@@ -55,10 +61,11 @@ def _generate(client, contents, config=None):
             400: "O Gemini não aceitou o pedido. Confira a chave no arquivo .env ou tente um vídeo mais curto.",
             403: "O Gemini não conseguiu abrir o vídeo. Ele só lê vídeos públicos.",
             404: f"O modelo {MODEL} não existe mais. Escolha outro em GEMINI_MODEL, no arquivo .env.",
-            429: "A cota gratuita do Gemini acabou por agora. Espere um minuto e tente de novo.",
+            429: "A cota gratuita do Gemini acabou. Se não voltar em alguns minutos, era a do dia: tente amanhã.",
             503: "O Gemini está sobrecarregado. Tente de novo em alguns segundos.",
         }
-        raise ValueError(messages.get(error.code, f"O Gemini devolveu o erro {error.code}. Tente de novo."))
+        message = messages.get(error.code, f"O Gemini devolveu o erro {error.code}. Tente de novo.")
+        raise QuotaError(message) if error.code == 429 else ValueError(message)
     except Exception as error:
         print(f"Sem resposta do Gemini: {type(error).__name__}")
         raise ValueError("A conexão com o Gemini caiu ou demorou demais. Confira a internet e tente de novo.")
