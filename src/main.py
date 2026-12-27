@@ -1,9 +1,7 @@
-import os
 import streamlit as st
 import youtube_utils
 import gemini_utils
 from fpdf import FPDF
-import tempfile
 
 def load_css(file_name):
     try:
@@ -12,23 +10,23 @@ def load_css(file_name):
     except FileNotFoundError:
         st.warning(f"⚠️ Arquivo CSS '{file_name}' não encontrado")
 
-def create_pdf(content, title="Transcript"):
+def clean_for_pdf(text):
+    """A fonte padrão do PDF só aceita latin-1: troca o que dá e tira o resto (emojis)."""
+    trocas = {"—": "-", "–": "-", "“": '"', "”": '"', "‘": "'", "’": "'", "•": "-", "…": "..."}
+    for antigo, novo in trocas.items():
+        text = text.replace(antigo, novo)
+    return text.encode("latin-1", "ignore").decode("latin-1")
+
+def create_pdf(content, title):
     pdf = FPDF()
     pdf.add_page()
-    pdf.set_font("Arial", size=12)
-    pdf.set_font("Arial", 'B', 16)
-    pdf.cell(200, 10, txt=title, ln=1, align='C')
-    pdf.set_font("Arial", size=12)
-    pdf.ln(10)
-    for line in content.split('\n'):
-        pdf.multi_cell(0, 10, txt=line)
-        pdf.ln(2)
-    return pdf
-
-def save_text(content, filename):
-    with open(filename, "w", encoding="utf-8") as f:
-        f.write(content)
-    return filename
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.multi_cell(0, 10, clean_for_pdf(title), align="C", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(5)
+    pdf.set_font("Helvetica", size=12)
+    # markdown=True transforma o **negrito** do Gemini em negrito de verdade
+    pdf.multi_cell(0, 8, clean_for_pdf(content), markdown=True, new_x="LMARGIN", new_y="NEXT")
+    return bytes(pdf.output())
 
 # Configuração da página
 st.set_page_config(page_title="Hashira da Transcrição", page_icon="🌊")
@@ -103,7 +101,8 @@ def main():
         else:
             st.info("ℹ️ O YouTube não liberou a legenda. Transcreva com o Gemini ou gere o resumo direto do vídeo.")
 
-        summary = None
+        chave_resumo = f"resumo-{video_id}-{idioma_escolhido}"
+
         if gerar_resumo:
             with st.spinner("🔄 Gerando resumo com Gemini..."):
                 client = gemini_utils.configure_gemini()
@@ -116,27 +115,25 @@ def main():
                     summary = gemini_utils.generate_from_video(client, clean_url, prompt)
 
             if summary:
-                st.markdown("<h4>📄 Resumo:</h4>", unsafe_allow_html=True)
-                st.markdown("<div class='summary-box'>", unsafe_allow_html=True)
-                st.write(summary)
-                st.markdown("</div>", unsafe_allow_html=True)
+                st.session_state[chave_resumo] = summary
             else:
                 st.error("❌ Erro ao gerar resumo.")
 
-        if export_resumo_txt and summary:
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".txt") as tmp:
-                save_text(summary, tmp.name)
-                with open(tmp.name, "rb") as f:
-                    st.download_button("⬇️ Baixar Resumo (TXT)", data=f, file_name=f"resumo_{video_id}.txt", mime="text/plain")
-            os.unlink(tmp.name)
+        # Lê da sessão, para o resumo não sumir ao marcar TXT/PDF ou baixar
+        summary = st.session_state.get(chave_resumo)
 
-        if export_resumo_pdf and summary:
-            pdf = create_pdf(summary, f"Resumo: {final_title}")
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
-                pdf.output(tmp.name)
-                with open(tmp.name, "rb") as f:
-                    st.download_button("⬇️ Baixar Resumo (PDF)", data=f, file_name=f"resumo_{video_id}.pdf", mime="application/pdf")
-            os.unlink(tmp.name)
+        if summary:
+            st.markdown("<h4>📄 Resumo:</h4>", unsafe_allow_html=True)
+            st.markdown("<div class='summary-box'>", unsafe_allow_html=True)
+            st.write(summary)
+            st.markdown("</div>", unsafe_allow_html=True)
+
+            if export_resumo_txt:
+                st.download_button("⬇️ Baixar Resumo (TXT)", data=summary, file_name=f"resumo_{video_id}.txt", mime="text/plain")
+
+            if export_resumo_pdf:
+                pdf = create_pdf(summary, f"Resumo: {final_title or video_id}")
+                st.download_button("⬇️ Baixar Resumo (PDF)", data=pdf, file_name=f"resumo_{video_id}.pdf", mime="application/pdf")
 
     except Exception as e:
         st.error(f"❌ Erro: {str(e)}")
