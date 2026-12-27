@@ -64,13 +64,11 @@ def main():
         clean_url = youtube_utils.clean_youtube_url(video_url)
         video_id = youtube_utils.extract_video_id(clean_url)
         video_title = youtube_utils.get_video_title(clean_url)
-        if not video_title:
-            video_title = youtube_utils.get_video_title_fallback(clean_url)
 
         try:
             transcript_data = youtube_utils.get_transcript(video_id)
         except Exception as e:
-            st.warning(str(e))
+            print(e)
             transcript_data = {}
 
         final_title = video_title
@@ -83,13 +81,27 @@ def main():
         else:
             transcript_to_use = transcript_data.get('english')
 
+        # Plano B: sem legenda, o Gemini transcreve pelo link do vídeo
+        if not transcript_to_use:
+            transcript_to_use = st.session_state.get(video_id)
+
+        if not transcript_to_use and st.button("📝 Transcrever com o Gemini"):
+            with st.spinner("🔄 Transcrevendo com o Gemini..."):
+                client = gemini_utils.configure_gemini()
+                prompt = "Transcreva tudo o que é falado neste vídeo, no idioma original, do começo ao fim. Responda só com a transcrição."
+                transcript_to_use = gemini_utils.generate_from_video(client, clean_url, prompt)
+                st.session_state[video_id] = transcript_to_use
+
+            if not transcript_to_use:
+                st.error("❌ Erro ao transcrever o vídeo.")
+
         if transcript_to_use:
             st.markdown("<h4>📝 Transcrição:</h4>", unsafe_allow_html=True)
             st.markdown("<div class='transcript-box'>", unsafe_allow_html=True)
             st.write(transcript_to_use)
             st.markdown("</div>", unsafe_allow_html=True)
         else:
-            st.info("ℹ️ Sem transcrição: o resumo será feito direto do vídeo.")
+            st.info("ℹ️ O YouTube não liberou a legenda. Transcreva com o Gemini ou gere o resumo direto do vídeo.")
 
         summary = None
         if gerar_resumo:
@@ -101,7 +113,7 @@ def main():
                     summary = gemini_utils.generate_summary(client, transcript_to_use, prompt)
                 else:
                     prompt = f"Gere um resumo conciso, em {idioma}, deste vídeo:"
-                    summary = gemini_utils.generate_summary_from_video(client, clean_url, prompt)
+                    summary = gemini_utils.generate_from_video(client, clean_url, prompt)
 
             if summary:
                 st.markdown("<h4>📄 Resumo:</h4>", unsafe_allow_html=True)

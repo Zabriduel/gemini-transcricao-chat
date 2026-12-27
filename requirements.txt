@@ -1,8 +1,6 @@
 streamlit
-google-generativeai
+google-genai
 youtube-transcript-api
-yt_dlp
 python-dotenv
-pytube
-toml
+requests
 fpdf

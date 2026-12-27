@@ -1,16 +1,7 @@
 import re
-from pytube import YouTube
+import requests
 from youtube_transcript_api import YouTubeTranscriptApi, TranscriptsDisabled, NoTranscriptFound, RequestBlocked
-from yt_dlp import YoutubeDL
 
-def get_video_title_fallback(video_url):
-    try:
-        with YoutubeDL({'quiet': True}) as ydl:
-            info = ydl.extract_info(video_url, download=False)
-            return info.get('title', None)
-    except Exception as e:
-        print(f"Erro com yt_dlp ao obter o título: {e}")
-        return None
 
 def clean_youtube_url(url):
     match = re.search(r"(?:v=|\/)([0-9A-Za-z_-]{11})", url)
@@ -27,14 +18,15 @@ def extract_video_id(url):
     return None
 
 def get_video_title(video_url):
+    """Busca o título no oEmbed, o endereço oficial do YouTube para isso."""
     try:
-        video_id = extract_video_id(video_url)
-        if not video_id:
-            raise ValueError("ID do vídeo não pôde ser extraído.")
-        clean_url = f"https://www.youtube.com/watch?v={video_id}"
-        print(f"[DEBUG] URL formatada para pytube: {clean_url}")
-        yt = YouTube(clean_url)
-        return yt.title
+        response = requests.get(
+            "https://www.youtube.com/oembed",
+            params={"url": video_url, "format": "json"},
+            timeout=10,
+        )
+        response.raise_for_status()
+        return response.json()["title"]
     except Exception as e:
         print(f"Erro ao obter o título do vídeo: {e}")
         return None

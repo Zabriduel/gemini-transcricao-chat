@@ -25,7 +25,7 @@ def generate_summary(client, text, prompt):
         print(f"Erro ao gerar o resumo: {e}")
         return None
 
-def generate_summary_from_video(client, video_url, prompt):
+def generate_from_video(client, video_url, prompt):
     """Plano B: sem transcrição, o Gemini recebe o link e assiste ao vídeo."""
     try:
         video = types.Part(file_data=types.FileData(file_uri=video_url))
