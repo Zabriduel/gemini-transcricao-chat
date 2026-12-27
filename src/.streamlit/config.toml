@@ -1,0 +1,35 @@
+# Aparência do app. O Streamlit lê este arquivo sozinho ao abrir o main.py.
+
+[server]
+enableStaticServing = true  # libera a pasta src/static, onde ficam a capa e o ícone
+
+[client]
+toolbarMode = "viewer"  # esconde o botão "Deploy"
+
+[theme]
+font = "'Zen Kaku Gothic New':https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap"
+headingFont = "'Reggae One':https://fonts.googleapis.com/css2?family=Reggae+One&display=swap"
+headingFontWeights = [400, 400, 400]
+headingFontSizes = ["3.5rem", "1.75rem", "1.35rem"]
+baseFontWeight = 500
+paddingTop = "1rem"
+paddingBottom = "4rem"
+baseRadius = "0.75rem"
+showWidgetBorder = true
+
+# As cores saem da capa: espuma, azul do mar e o vermelhão da roupa da Fumi
+[theme.light]
+primaryColor = "#C23F2C"
+backgroundColor = "#F5F8F8"
+secondaryBackgroundColor = "#E4EDF1"
+textColor = "#14283A"
+linkColor = "#1F6A99"
+borderColor = "#C6D5DC"
+
+[theme.dark]
+primaryColor = "#CC4632"
+backgroundColor = "#0F2236"
+secondaryBackgroundColor = "#183650"
+textColor = "#E8F0F2"
+linkColor = "#7CC0E0"
+borderColor = "#2E5270"

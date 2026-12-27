@@ -1,38 +1,68 @@
+"""Tudo o que o app pede para o Gemini: transcrever um vídeo e resumir um texto."""
 import os
+
+import httpx
 from dotenv import load_dotenv
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 load_dotenv()
 
 # O modelo pode ser trocado no .env, sem mexer no código
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+MODEL = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+
+TRANSCRIBE_PROMPT = (
+    "Transcreva tudo o que é falado neste vídeo, no idioma original, do começo ao fim. "
+    "Escreva em parágrafos curtos, de 3 a 5 frases, separados por uma linha em branco. "
+    "Responda só com a transcrição."
+)
+
+SUMMARY_PROMPT = (
+    "Resuma, em {language}, a transcrição de vídeo que está no fim desta mensagem. "
+    "Comece com um parágrafo curto que diga do que o vídeo trata. "
+    "Depois liste os pontos principais em tópicos curtos. "
+    "Vá direto ao resumo, sem frase de abertura.\n\n{text}"
+)
+
 
 def configure_gemini():
     """Cria o cliente da API Gemini com a chave do .env."""
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        raise ValueError("A chave da API Gemini não foi encontrada na variável de ambiente GEMINI_API_KEY.")
-
+        raise ValueError("Falta a chave do Gemini. Coloque a sua em GEMINI_API_KEY, no arquivo .env.")
     return genai.Client(api_key=api_key)
 
-def generate_summary(client, text, prompt):
-    """Gera um resumo a partir da transcrição."""
-    try:
-        response = client.models.generate_content(model=MODEL, contents=prompt + "\n" + text)
-        return response.text
-    except Exception as e:
-        print(f"Erro ao gerar o resumo: {e}")
-        return None
 
-def generate_from_video(client, video_url, prompt):
-    """Plano B: sem transcrição, o Gemini recebe o link e assiste ao vídeo."""
+def transcribe_video(client, video_url):
+    """O Gemini recebe o link, ouve o vídeo e escreve o que foi falado."""
+    video = types.Part(file_data=types.FileData(file_uri=video_url))
+    # Para transcrever, o som é o que importa: imagem em resolução baixa gasta menos tokens
+    config = types.GenerateContentConfig(media_resolution="MEDIA_RESOLUTION_LOW")
+    return _generate(client, [video, TRANSCRIBE_PROMPT], config)
+
+
+def summarize(client, text, language):
+    """Resume a transcrição no idioma escolhido."""
+    return _generate(client, SUMMARY_PROMPT.format(language=language, text=text))
+
+
+def _generate(client, contents, config=None):
+    """Chama o Gemini e troca os erros da API por mensagens que dizem o que fazer."""
     try:
-        video = types.Part(file_data=types.FileData(file_uri=video_url))
-        # Resolução baixa gasta menos tokens, e para um resumo é suficiente
-        config = types.GenerateContentConfig(media_resolution="MEDIA_RESOLUTION_LOW")
-        response = client.models.generate_content(model=MODEL, contents=[video, prompt], config=config)
-        return response.text
-    except Exception as e:
-        print(f"Erro ao gerar o resumo pelo vídeo: {e}")
-        return None
+        response = client.models.generate_content(model=MODEL, contents=contents, config=config)
+    except httpx.HTTPError:
+        raise ValueError("A conexão com o Gemini caiu ou demorou demais. Confira a internet e tente de novo.")
+    except errors.APIError as error:
+        print(f"Erro {error.code} do Gemini: {error.message}")
+        messages = {
+            400: "O Gemini não aceitou o pedido. Confira a chave no arquivo .env ou tente um vídeo mais curto.",
+            403: "O Gemini não conseguiu abrir o vídeo. Ele só lê vídeos públicos.",
+            404: f"O modelo {MODEL} não existe mais. Escolha outro em GEMINI_MODEL, no arquivo .env.",
+            429: "A cota gratuita do Gemini acabou por agora. Espere um minuto e tente de novo.",
+            503: "O Gemini está sobrecarregado. Tente de novo em alguns segundos.",
+        }
+        raise ValueError(messages.get(error.code, f"O Gemini devolveu o erro {error.code}. Tente de novo."))
+
+    if not response.text:
+        raise ValueError("O Gemini não devolveu nenhum texto para este vídeo.")
+    return response.text.strip()

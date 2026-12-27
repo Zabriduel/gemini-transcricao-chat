@@ -1,0 +1,42 @@
+/* Só o que o tema do Streamlit não faz: a capa com a ilustração. O resto está em .streamlit/config.toml */
+
+.st-key-capa {
+  container-type: inline-size; /* deixa o texto crescer junto com a capa (unidade cqw) */
+  aspect-ratio: 5 / 2;
+  justify-content: center;
+  padding: 0 4.5%;
+  border-radius: 1.25rem;
+  background: #0E2338 url("app/static/capa.webp") center / cover no-repeat;
+}
+
+/* A capa é sempre escura, então o texto dela é claro nos dois temas */
+.st-key-capa h1 {
+  max-width: 7em;
+  padding: 0 0 0.35em;
+  font-size: clamp(2rem, 5cqw, 3.5rem);
+  line-height: 1.15;
+  color: #F4F1E6;
+}
+
+.st-key-capa p {
+  max-width: 19em;
+  font-size: clamp(1rem, 1.8cqw, 1.25rem);
+  color: #C9DEE6;
+}
+
+/* O item selecionado usa a cor normal do texto: o vermelhão ficava apagado no tema escuro */
+.st-key-corpo :is([role="tab"][aria-selected="true"], [role="radio"][aria-checked="true"]),
+.st-key-corpo :is([role="tab"][aria-selected="true"], [role="radio"][aria-checked="true"]) * {
+  color: inherit;
+}
+
+/* No celular o texto vai para cima, e a Fumi fica embaixo */
+@media (max-width: 760px) {
+  .st-key-capa {
+    aspect-ratio: auto;
+    justify-content: flex-start;
+    padding: 1.75rem 1.5rem 17rem;
+    background-position: 41% bottom;
+    background-size: auto 17rem;
+  }
+}

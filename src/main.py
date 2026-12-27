@@ -1,142 +1,100 @@
+"""Hashira da Transcrição: transcreve e resume vídeos do YouTube com o Gemini."""
+from pathlib import Path
+
 import streamlit as st
-import youtube_utils
+
 import gemini_utils
-from fpdf import FPDF
+import pdf_utils
+import youtube_utils
 
-def load_css(file_name):
-    try:
-        with open(file_name, encoding="utf-8") as f:
-            st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
-    except FileNotFoundError:
-        st.warning(f"⚠️ Arquivo CSS '{file_name}' não encontrado")
+SRC = Path(__file__).parent
+EXAMPLE_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw"  # o primeiro vídeo do YouTube, com 19 segundos
 
-def clean_for_pdf(text):
-    """A fonte padrão do PDF só aceita latin-1: troca o que dá e tira o resto (emojis)."""
-    trocas = {"—": "-", "–": "-", "“": '"', "”": '"', "‘": "'", "’": "'", "•": "-", "…": "..."}
-    for antigo, novo in trocas.items():
-        text = text.replace(antigo, novo)
-    return text.encode("latin-1", "ignore").decode("latin-1")
 
-def create_pdf(content, title):
-    pdf = FPDF()
-    pdf.add_page()
-    pdf.set_font("Helvetica", "B", 16)
-    pdf.multi_cell(0, 10, clean_for_pdf(title), align="C", new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(5)
-    pdf.set_font("Helvetica", size=12)
-    # markdown=True transforma o **negrito** do Gemini em negrito de verdade
-    pdf.multi_cell(0, 8, clean_for_pdf(content), markdown=True, new_x="LMARGIN", new_y="NEXT")
-    return bytes(pdf.output())
+def process_video(video_id, language):
+    """Faz o trabalho em etapas e devolve tudo o que a tela vai mostrar."""
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    # A sessão lembra das transcrições: trocar o idioma do resumo não transcreve o vídeo de novo
+    transcripts = st.session_state.setdefault("transcripts", {})
 
-# Configuração da página
-st.set_page_config(page_title="Hashira da Transcrição", page_icon="🌊")
-load_css("style.css")
+    with st.status("Abrindo o vídeo", type="compact") as status:
+        info = youtube_utils.get_video_info(url)
+        client = gemini_utils.configure_gemini()
 
-# Sidebar
-try:
-    st.sidebar.image("./tomioka.jpg", width=150)
-except FileNotFoundError:
-    st.sidebar.warning("⚠️ Imagem 'tomioka.jpg' não encontrada")
+        if video_id not in transcripts:
+            status.update(label="Procurando a legenda no YouTube")
+            text, source = youtube_utils.get_transcript(video_id), "Legenda do YouTube"
+            if not text:
+                status.update(label="Sem legenda disponível: o Gemini está ouvindo o vídeo")
+                text, source = gemini_utils.transcribe_video(client, url), "Transcrição feita pelo Gemini"
+            transcripts[video_id] = {"text": text, "source": source}
 
-st.sidebar.markdown("## 📋 Menu")
-idioma_escolhido = st.sidebar.radio("🌐 Idioma da transcrição:", ("Português", "Inglês"), index=0)
-gerar_resumo = st.sidebar.button("✨ Gerar Resumo")
-st.sidebar.markdown("### 📁 Exportar Resumo")
+        status.update(label=f"Resumindo em {language.lower()}")
+        summary = gemini_utils.summarize(client, transcripts[video_id]["text"], language.lower())
+        status.update(label="Pronto")
 
-export_resumo_txt = st.sidebar.checkbox("📝 Resumo (TXT)")
-export_resumo_pdf = st.sidebar.checkbox("📄 Resumo (PDF)")
+    return {"id": video_id, "url": url, "summary": summary, **info, **transcripts[video_id]}
 
-# Corpo
-titulo = "<div class='header'><div class='header-title'><h1 class='demon-font'>🌀 Hashira da Transcrição</h1><h3>🧘‍♂️ Transcreva vídeos com a calma de Tomioka</h3></div></div>"
-st.markdown(titulo, unsafe_allow_html=True)
 
-def main():
-    st.subheader("🎙️ Transcrição de Vídeos do YouTube com Resumo por IA")
-    video_url = st.text_input("🔗 URL do vídeo:", "https://youtu.be/aKq8bkY5eTU?si=KxKMEIFG8i-12Dnj")
+def show_result(result):
+    """Mostra o vídeo, o resumo, a transcrição e os botões de baixar."""
+    with st.container(border=True, horizontal=True, vertical_alignment="center", gap="medium"):
+        thumbnail = f"https://i.ytimg.com/vi/{result['id']}/mqdefault.jpg"
+        st.image(thumbnail, width=208, link=result["url"], alt="Miniatura do vídeo no YouTube")
+        with st.container(width=440, gap="xsmall"):
+            st.subheader(result["title"], anchor=False)
+            st.caption(result["channel"])
+            st.badge(result["source"], icon=":material/graphic_eq:", color="blue")
 
-    if not video_url:
-        st.warning("⚠️ Por favor, insira uma URL válida.")
-        return
+    summary_tab, transcript_tab = st.tabs(["Resumo", "Transcrição"])
 
-    try:
-        clean_url = youtube_utils.clean_youtube_url(video_url)
-        video_id = youtube_utils.extract_video_id(clean_url)
-        video_title = youtube_utils.get_video_title(clean_url)
+    with summary_tab:
+        # O $ marca fórmula no markdown: com a barra, "$100" aparece como texto normal
+        st.markdown(result["summary"].replace("$", r"\$"))
+        with st.container(horizontal=True):
+            pdf = pdf_utils.create_pdf(result["summary"], result["title"])
+            st.download_button("Baixar em PDF", pdf, f"resumo-{result['id']}.pdf", "application/pdf",
+                               icon=":material/picture_as_pdf:", on_click="ignore")
+            st.download_button("Baixar em TXT", result["summary"], f"resumo-{result['id']}.txt",
+                               icon=":material/description:", on_click="ignore", key="summary_txt")
 
+    with transcript_tab:
+        with st.container(height=420):
+            st.text(result["text"])
+        st.download_button("Baixar em TXT", result["text"], f"transcricao-{result['id']}.txt",
+                           icon=":material/description:", on_click="ignore", key="transcript_txt")
+
+
+# A página: as cores e as fontes ficam em .streamlit/config.toml, e a capa em style.css
+st.set_page_config(page_title="Hashira da Transcrição", page_icon=SRC / "static" / "icone.png", layout="wide")
+st.html(SRC / "style.css")
+
+page = st.container(horizontal_alignment="center", gap="large")
+
+with page.container(key="capa", width=1120):
+    st.title("Hashira da Transcrição", anchor=False)
+    st.markdown("Cole um link do YouTube e receba a transcrição e um resumo do vídeo.")
+
+with page.container(key="corpo", width=760, gap="medium"):
+    # Dentro do formulário, nada roda até clicar no botão: assim o Gemini só é chamado quando precisa
+    with st.form("video", border=False):
+        link = st.text_input("Link do vídeo", placeholder="https://www.youtube.com/watch?v=...")
+        language = st.segmented_control("Idioma do resumo", ["Português", "Inglês"], default="Português", required=True)
+        with st.container(horizontal=True):
+            submitted = st.form_submit_button("Transcrever e resumir", type="primary", icon=":material/brush:")
+            example = st.form_submit_button("Testar com um exemplo", type="tertiary")
+
+    if submitted or example:
+        video_id = youtube_utils.extract_video_id(EXAMPLE_URL if example else link)
+        if not video_id:
+            st.error("Esse link não é de um vídeo do YouTube. Abra o vídeo, copie o endereço e cole aqui.")
+            st.stop()
         try:
-            transcript_data = youtube_utils.get_transcript(video_id)
-        except Exception as e:
-            print(e)
-            transcript_data = {}
+            st.session_state.result = process_video(video_id, language)
+        except ValueError as error:
+            st.error(str(error))
+            st.stop()
 
-        final_title = video_title
-
-        if final_title:
-            st.markdown(f"<h3>🎥 Título do Vídeo: {final_title}</h3>", unsafe_allow_html=True)
-
-        if idioma_escolhido == "Português":
-            transcript_to_use = transcript_data.get('portuguese') or transcript_data.get('english')
-        else:
-            transcript_to_use = transcript_data.get('english')
-
-        # Plano B: sem legenda, o Gemini transcreve pelo link do vídeo
-        if not transcript_to_use:
-            transcript_to_use = st.session_state.get(video_id)
-
-        if not transcript_to_use and st.button("📝 Transcrever com o Gemini"):
-            with st.spinner("🔄 Transcrevendo com o Gemini..."):
-                client = gemini_utils.configure_gemini()
-                prompt = "Transcreva tudo o que é falado neste vídeo, no idioma original, do começo ao fim. Responda só com a transcrição."
-                transcript_to_use = gemini_utils.generate_from_video(client, clean_url, prompt)
-                st.session_state[video_id] = transcript_to_use
-
-            if not transcript_to_use:
-                st.error("❌ Erro ao transcrever o vídeo.")
-
-        if transcript_to_use:
-            st.markdown("<h4>📝 Transcrição:</h4>", unsafe_allow_html=True)
-            st.markdown("<div class='transcript-box'>", unsafe_allow_html=True)
-            st.write(transcript_to_use)
-            st.markdown("</div>", unsafe_allow_html=True)
-        else:
-            st.info("ℹ️ O YouTube não liberou a legenda. Transcreva com o Gemini ou gere o resumo direto do vídeo.")
-
-        chave_resumo = f"resumo-{video_id}-{idioma_escolhido}"
-
-        if gerar_resumo:
-            with st.spinner("🔄 Gerando resumo com Gemini..."):
-                client = gemini_utils.configure_gemini()
-                idioma = idioma_escolhido.lower()
-                if transcript_to_use:
-                    prompt = f"Gere um resumo conciso, em {idioma}, do texto a seguir:"
-                    summary = gemini_utils.generate_summary(client, transcript_to_use, prompt)
-                else:
-                    prompt = f"Gere um resumo conciso, em {idioma}, deste vídeo:"
-                    summary = gemini_utils.generate_from_video(client, clean_url, prompt)
-
-            if summary:
-                st.session_state[chave_resumo] = summary
-            else:
-                st.error("❌ Erro ao gerar resumo.")
-
-        # Lê da sessão, para o resumo não sumir ao marcar TXT/PDF ou baixar
-        summary = st.session_state.get(chave_resumo)
-
-        if summary:
-            st.markdown("<h4>📄 Resumo:</h4>", unsafe_allow_html=True)
-            st.markdown("<div class='summary-box'>", unsafe_allow_html=True)
-            st.write(summary)
-            st.markdown("</div>", unsafe_allow_html=True)
-
-            if export_resumo_txt:
-                st.download_button("⬇️ Baixar Resumo (TXT)", data=summary, file_name=f"resumo_{video_id}.txt", mime="text/plain")
-
-            if export_resumo_pdf:
-                pdf = create_pdf(summary, f"Resumo: {final_title or video_id}")
-                st.download_button("⬇️ Baixar Resumo (PDF)", data=pdf, file_name=f"resumo_{video_id}.pdf", mime="application/pdf")
-
-    except Exception as e:
-        st.error(f"❌ Erro: {str(e)}")
-
-if __name__ == "__main__":
-    main()
+    # O resultado fica guardado na sessão, então não some quando a página é redesenhada
+    if "result" in st.session_state:
+        show_result(st.session_state.result)
