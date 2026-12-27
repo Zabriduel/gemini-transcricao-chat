@@ -4,7 +4,6 @@ import youtube_utils
 import gemini_utils
 from fpdf import FPDF
 import tempfile
-from googletrans import Translator
 
 def load_css(file_name):
     try:
@@ -74,28 +73,18 @@ def main():
             st.error("❌ Não foi possível obter a transcrição.")
             return
 
-        # Verifica se há título traduzido
-        translated_title = transcript_data.get('translated_title')
-
-        if not translated_title and idioma_escolhido == "Português":
-            try:
-                translator = Translator()
-                translated_title = translator.translate(video_title, src='en', dest='pt').text
-            except Exception:
-                translated_title = None
-
-        final_title = translated_title if idioma_escolhido == "Português" and translated_title else video_title
+        final_title = video_title
 
         if final_title:
             st.markdown(f"<h3>🎥 Título do Vídeo: {final_title}</h3>", unsafe_allow_html=True)
 
-        transcript_to_use = (
-            transcript_data.get('portuguese') if idioma_escolhido == "Português"
-            else transcript_data.get('english')
-        )
+        if idioma_escolhido == "Português":
+            transcript_to_use = transcript_data.get('portuguese') or transcript_data.get('english')
+        else:
+            transcript_to_use = transcript_data.get('english')
 
         if transcript_to_use:
-            st.markdown(f"<h4>📝 Transcrição em {idioma_escolhido}:</h4>", unsafe_allow_html=True)
+            st.markdown("<h4>📝 Transcrição:</h4>", unsafe_allow_html=True)
             st.markdown("<div class='transcript-box'>", unsafe_allow_html=True)
             st.write(transcript_to_use)
             st.markdown("</div>", unsafe_allow_html=True)
@@ -107,7 +96,8 @@ def main():
         if gerar_resumo:
             with st.spinner("🔄 Gerando resumo com Gemini..."):
                 gemini_utils.configure_gemini()
-                summary = gemini_utils.generate_summary(transcript_to_use)
+                prompt = f"Gere um resumo conciso, em {idioma_escolhido.lower()}, do texto a seguir:"
+                summary = gemini_utils.generate_summary(transcript_to_use, prompt)
 
             if summary:
                 st.markdown("<h4>📄 Resumo:</h4>", unsafe_allow_html=True)

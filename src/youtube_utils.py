@@ -1,7 +1,6 @@
 import re
 from pytube import YouTube
 from youtube_transcript_api import YouTubeTranscriptApi, TranscriptsDisabled, NoTranscriptFound
-from googletrans import Translator
 from yt_dlp import YoutubeDL
 
 def get_video_title_fallback(video_url):
@@ -46,7 +45,6 @@ def get_transcript(video_id):
 
         english_text = None
         portuguese_text = None
-        translated_title = None
 
         try:
             english_transcript = transcript_list.find_transcript(['en'])
@@ -62,30 +60,12 @@ def get_transcript(video_id):
         except NoTranscriptFound:
             portuguese_text = None
 
-        if english_text and not portuguese_text:
-            try:
-                translator = Translator()
-                translated = translator.translate(english_text, src='en', dest='pt')
-                portuguese_text = translated.text
-            except Exception as e:
-                raise Exception(f"Erro ao traduzir: {e}")
-
         if not english_text and not portuguese_text:
             raise Exception("Nenhuma transcrição encontrada em inglês ou português.")
 
-        # Traduzir título junto com a transcrição, se necessário
-        if english_text and not portuguese_text:
-            try:
-                translator = Translator()
-                translated_title_obj = translator.translate(get_video_title(f"https://www.youtube.com/watch?v={video_id}"), src='en', dest='pt')
-                translated_title = translated_title_obj.text
-            except Exception as e:
-                print(f"Erro ao traduzir o título: {e}")
-
         return {
             'english': english_text,
-            'portuguese': portuguese_text,
-            'translated_title': translated_title
+            'portuguese': portuguese_text
         }
 
     except TranscriptsDisabled:
